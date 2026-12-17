@@ -4,9 +4,20 @@ from time import perf_counter
 import openai
 from dotenv import load_dotenv
 from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 BASE_URL = "https://api.proxyapi.ru/v1"
 MODEL = "openai/gpt-4.1"
+TEMPERATURE = 0.2
+MAX_OUTPUT_TOKENS = 80
+
+SYSTEM_INSTRUCTION = (
+    "Ты помогаешь оператору службы поддержки. "
+    "Кратко пересказывай обращение одним предложением. "
+    "Используй только факты из обращения. "
+    "Не придумывай суммы, даты, причины и действия. "
+    "Если данных недостаточно, прямо сообщай об этом."
+)
 
 
 def print_usage(usage) -> None:
@@ -19,6 +30,36 @@ def print_usage(usage) -> None:
     print(f"Входные токены: {usage.prompt_tokens}")
     print(f"Выходные токены: {usage.completion_tokens}")
     print(f"Всего токенов: {usage.total_tokens}")
+
+
+def build_messages(user_text: str) -> list[ChatCompletionMessageParam]:
+    """Собирает system- и user-сообщения для запроса к LLM."""
+
+    return [
+        {
+            "role": "system",
+            "content": SYSTEM_INSTRUCTION,
+        },
+        {
+            "role": "user",
+            "content": f"Обращение:\n{user_text}",
+        },
+    ]
+
+
+def validate_summary(summary: str | None) -> str:
+    """Возвращает очищенное резюме или бросает ValueError при некорректном ответе."""
+
+    if summary is None:
+        raise ValueError("Модель не вернула текст")
+
+    cleaned = summary.strip()
+    if not cleaned:
+        raise ValueError("Модель вернула пустой ответ")
+    if len(cleaned) > 300:
+        raise ValueError("Резюме получилось слишком длинным")
+
+    return cleaned
 
 
 def summarize_request(client: OpenAI, user_text: str) -> None:
@@ -34,17 +75,11 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
     try:
         response = client.chat.completions.create(
             model=MODEL,
-            messages=[
-                {
-                    "role": "user",
-                    "content": (
-                        "Сформулируй краткое содержание обращения в одном "
-                        "предложении. Не добавляй факты, которых нет в тексте.\n\n"
-                        f"Обращение: {text}"
-                    ),
-                }
-            ],
+            messages=build_messages(text),
+            temperature=TEMPERATURE,
+            max_completion_tokens=MAX_OUTPUT_TOKENS,
         )
+
     except openai.AuthenticationError:
         print("Ошибка авторизации: проверьте LLM_API_KEY.")
         return
@@ -71,10 +106,28 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
 
     elapsed_seconds = perf_counter() - started_at
     choice = response.choices[0]
-    answer = choice.message.content
+
+    if choice.finish_reason == "length":
+        print(
+            "Ответ модели остановлен из-за ограничения длины. "
+            "Увеличьте MAX_OUTPUT_TOKENS или сократите задачу."
+        )
+        return
+    if choice.finish_reason != "stop":
+        print(
+            "Модель не вернула готовое резюме. "
+            f"Причина завершения: {choice.finish_reason}."
+        )
+        return
+
+    try:
+        answer = validate_summary(choice.message.content)
+    except ValueError as error:
+        print(f"Некорректный ответ модели: {error}")
+        return
 
     print("\nРезультат:")
-    print(answer or "Модель не вернула текстовый ответ")
+    print(answer)
 
     print("\nМетрики:")
     print(f"Модель: {response.model}")
