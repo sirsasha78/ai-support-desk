@@ -1,15 +1,11 @@
-import os
 from time import perf_counter
 
 import openai
-from dotenv import load_dotenv
 from openai import OpenAI
 from openai.types.chat import ChatCompletionMessageParam
+from pydantic import ValidationError
 
-BASE_URL = "https://api.proxyapi.ru/v1"
-MODEL = "openai/gpt-4.1"
-TEMPERATURE = 0.2
-MAX_OUTPUT_TOKENS = 80
+from config import Settings
 
 SYSTEM_INSTRUCTION = (
     "Ты помогаешь оператору службы поддержки. "
@@ -62,7 +58,7 @@ def validate_summary(summary: str | None) -> str:
     return cleaned
 
 
-def summarize_request(client: OpenAI, user_text: str) -> None:
+def summarize_request(client: OpenAI, user_text: str, settings: Settings) -> None:
     """Кратко пересказывает обращение и печатает метрики запроса."""
 
     text = user_text.strip()
@@ -74,10 +70,10 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
 
     try:
         response = client.chat.completions.create(
-            model=MODEL,
+            model=settings.model,
             messages=build_messages(text),
-            temperature=TEMPERATURE,
-            max_completion_tokens=MAX_OUTPUT_TOKENS,
+            temperature=settings.temperature,
+            max_completion_tokens=settings.max_output_tokens,
         )
 
     except openai.AuthenticationError:
@@ -109,8 +105,8 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
 
     if choice.finish_reason == "length":
         print(
-            "Ответ модели остановлен из-за ограничения длины. "
-            "Увеличьте MAX_OUTPUT_TOKENS или сократите задачу."
+            "Ответ модели остановлен из-за ограничения длины: "
+            f"{settings.max_output_tokens} токенов."
         )
         return
     if choice.finish_reason != "stop":
@@ -140,18 +136,24 @@ def summarize_request(client: OpenAI, user_text: str) -> None:
 
 
 def main() -> None:
-    load_dotenv()
+    try:
+        settings = Settings()  # type: ignore
+    except ValidationError as error:
+        print("Ошибка конфигурации:")
+        for issue in error.errors():
+            field = ".".join(str(part) for part in issue["loc"])
+            print(f"- {field}: {issue['msg']}")
+        return
 
-    token = os.getenv("LLM_API_KEY")
+    client = OpenAI(
+        base_url=str(settings.base_url),
+        api_key=settings.llm_api_key.get_secret_value(),
+    )
+    print(f"Окружение: {settings.app_env}")
+    print(f"Модель: {settings.model}")
 
-    if not token:
-        raise SystemExit(
-            "Не найдена переменная LLM_API_KEY. Проверьте файл .env в корне проекта."
-        )
-
-    client = OpenAI(base_url=BASE_URL, api_key=token)
     user_text = input("Введите текст обращения: ")
-    summarize_request(client, user_text)
+    summarize_request(client, user_text, settings)
 
 
 if __name__ == "__main__":
