@@ -95,6 +95,7 @@ class LLMClient:
             messages=messages,
             temperature=self._settings.temperature,
             max_completion_tokens=self._settings.max_output_tokens,
+            reasoning_effort="none",
         )
 
         if not response.choices:
