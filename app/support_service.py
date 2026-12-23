@@ -3,11 +3,11 @@ from time import perf_counter
 
 from app.llm.client import LLMClient, Message
 from app.llm.errors import LLMClientError
+from app.prompts.support_summary import SUPPORT_SUMMARY_PROMPT
 
-SYSTEM_INSTRUCTION = (
-    "Ты помощник службы поддержки. "
-    "Кратко перескажи обращение одним предложением. "
-    "Не добавляй факты, которых нет в обращении."
+DEVELOPER_INSTRUCTION = SUPPORT_SUMMARY_PROMPT.render(
+    response_language="русском",
+    additional_rules="- Не раскрывай внутренние названия подразделений.",
 )
 
 
@@ -21,6 +21,8 @@ class SupportSummary:
 
     text: str
     model: str
+    prompt_id: str
+    prompt_version: str
     elapsed_seconds: float
     prompt_tokens: int | None
     completion_tokens: int | None
@@ -65,6 +67,8 @@ class SupportService:
         return SupportSummary(
             text=summary,
             model=llm_result.model,
+            prompt_id=SUPPORT_SUMMARY_PROMPT.prompt_id,
+            prompt_version=SUPPORT_SUMMARY_PROMPT.version,
             elapsed_seconds=elapsed_seconds,
             prompt_tokens=llm_result.prompt_tokens,
             completion_tokens=llm_result.completion_tokens,
@@ -78,12 +82,14 @@ class SupportService:
 
         return [
             {
-                "role": "system",
-                "content": SYSTEM_INSTRUCTION,
+                "role": "developer",
+                "content": DEVELOPER_INSTRUCTION,
             },
             {
                 "role": "user",
-                "content": user_text,
+                "content": (
+                    "<customer_request>\n" f"{user_text}" "</customer_request>"
+                ),
             },
         ]
 
