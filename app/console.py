@@ -46,6 +46,13 @@ def run_console(service: ChatService, app_env: str, configured_model: str) -> No
         print(f"Assistant: {result.text}")
         print(f"Session ID ответа: {result.session_id}")
         print(f"Сообщений в истории: {result.history_messages}")
+        print(f"Сообщений истории в запросе: {result.context_history_messages}")
+        print(f"Сообщений истории отброшено: {result.removed_history_messages}")
+        print(f"Оценка входных токенов до запроса: {result.estimated_prompt_tokens}")
+        print(f"Summary сохранено: {'да' if result.has_summary else 'нет'}")
+        print(
+            f"Summary обновлено на этом ходу: {'да' if result.summary_updated else 'нет'}"
+        )
         print(f"Промпт: {result.prompt_id}@{result.prompt_version}")
         print(f"Время ответа: {result.elapsed_seconds:.2f} с")
         print_usage(result)
